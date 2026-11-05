@@ -29,6 +29,19 @@ static uint32_t flush_min_ms=UINT32_MAX;
 #else
 #define LAYOUT_LOG(fmt,...) ((void)0)
 #endif
+
+#if MGL_RENDER_ASSERT
+#include <assert.h>
+#define MGL_RENDER_ASSERT_MAX_RECTS 32
+#define RENDER_ASSERT_FAIL(fmt,...) \
+    do{ \
+        MGL_LOG_ERROR(MGL_LOG_TAG_RENDER,"[render assert] " fmt,##__VA_ARGS__); \
+        assert(0); \
+    }while(0)
+#else
+#define RENDER_ASSERT_FAIL(fmt,...) ((void)0)
+#endif
+
 /**
  * @brief 将rect加入脏矩形数组，溢出时合并到最后一条
  *
@@ -50,6 +63,15 @@ static inline bool render_rect_contains(const mgl_rect_t *outer,const mgl_rect_t
            inner->y>=outer->y&&
            (int32_t)inner->x+inner->w<=(int32_t)outer->x+outer->w&&
            (int32_t)inner->y+inner->h<=(int32_t)outer->y+outer->h;
+}
+
+//上一帧无有效区域（{0,0,0,0}）时只取bounds，避免脏区从原点膨胀
+static inline void render_dirty_union(const mgl_rect_t *prev,const mgl_rect_t *bounds,mgl_rect_t *out){
+    if(prev->w<=0||prev->h<=0){
+        *out=*bounds;
+        return;
+    }
+    mgl_rect_union(prev,bounds,out);
 }
 
 #define MGL_REPAINT_MAX_INPUT (MGL_DIRTY_RECT_MAX_COUNT*2)
@@ -91,7 +113,7 @@ static uint8_t render_compact_rects(mgl_rect_t *rects,uint8_t n){
     return m;
 }
 
-/* 同 x 同宽、纵向相邻/重叠的矩形直接并成一条带（并集精确），减少后续交叉输入 */
+//同x同宽，纵向相邻或重叠的矩形直接并成一条带（并集精确），减少后续交叉输入
 static uint8_t render_merge_bands(mgl_rect_t *in,uint8_t n){
     bool changed=true;
     while(changed && n>1){
@@ -123,6 +145,10 @@ typedef struct{
     uint8_t *clear_count;
     mgl_rect_t *flush_rects;
     uint8_t *flush_count;
+#if MGL_RENDER_ASSERT
+    mgl_rect_t *painted;
+    uint8_t *painted_count;
+#endif
 } render_paint_ctx_t;
 
 static void render_paint_rect(render_paint_ctx_t *pc,const mgl_rect_t *r){
@@ -134,6 +160,11 @@ static void render_paint_rect(render_paint_ctx_t *pc,const mgl_rect_t *r){
         mgl_ctx_init(&ctx,pc->w,r);
         pc->w->vtable->draw(&ctx);
     }
+#if MGL_RENDER_ASSERT
+    if(pc->painted_count && *pc->painted_count<MGL_RENDER_ASSERT_MAX_RECTS){
+        pc->painted[(*pc->painted_count)++]=*r;
+    }
+#endif
     render_add_rect_dedup(pc->clear_rects,pc->clear_count,r);
     render_add_rect_dedup(pc->flush_rects,pc->flush_count,r);
 }
@@ -304,8 +335,105 @@ static void render_paint_union(render_paint_ctx_t *pc,mgl_rect_t *in,uint8_t n){
 
     render_paint_disjoint(pc,in,n);
 }
+
+#if MGL_RENDER_ASSERT
+static bool render_rects_overlap(const mgl_rect_t *a,const mgl_rect_t *b){
+    mgl_rect_t tmp;
+    return mgl_rect_intersect(a,b,&tmp);
+}
+
+//target是否被cover[0..n)的并集完整覆盖（坐标压缩逐格判定）
+static bool render_rect_covered_by(const mgl_rect_t *target,const mgl_rect_t *cover,uint8_t n){
+    if(target->w<=0||target->h<=0){return true;}
+    mgl_coord_t xs[2*MGL_RENDER_ASSERT_MAX_RECTS+2];
+    mgl_coord_t ys[2*MGL_RENDER_ASSERT_MAX_RECTS+2];
+    uint8_t nx=0,ny=0;
+    render_add_coord(xs,&nx,target->x);
+    render_add_coord(xs,&nx,(mgl_coord_t)(target->x+target->w));
+    render_add_coord(ys,&ny,target->y);
+    render_add_coord(ys,&ny,(mgl_coord_t)(target->y+target->h));
+    for(uint8_t i=0;i<n;i++){
+        mgl_rect_t c;
+        if(!mgl_rect_intersect(&cover[i],target,&c)){continue;}
+        render_add_coord(xs,&nx,c.x);
+        render_add_coord(xs,&nx,(mgl_coord_t)(c.x+c.w));
+        render_add_coord(ys,&ny,c.y);
+        render_add_coord(ys,&ny,(mgl_coord_t)(c.y+c.h));
+    }
+    for(uint8_t j=0;j+1<ny;j++){
+        for(uint8_t i=0;i+1<nx;i++){
+            mgl_coord_t x0=xs[i],x1=xs[i+1];
+            mgl_coord_t y0=ys[j],y1=ys[j+1];
+            if(x1<=x0||y1<=y0){continue;}
+            if(x0<target->x||(int32_t)x1>(int32_t)target->x+target->w||
+               y0<target->y||(int32_t)y1>(int32_t)target->y+target->h){continue;}
+            bool covered=false;
+            for(uint8_t k=0;k<n;k++){
+                if(cover[k].x<=x0&&x1<=(int32_t)cover[k].x+cover[k].w&&
+                   cover[k].y<=y0&&y1<=(int32_t)cover[k].y+cover[k].h){
+                    covered=true;
+                    break;
+                }
+            }
+            if(!covered){return false;}
+        }
+    }
+    return true;
+}
+
+//不变式：绘制块面积为正、两两不相交、并集覆盖全部repaint区
+static void render_assert_paint(mgl_widget_t *w,
+                                const mgl_rect_t *repaint,uint8_t repaint_n,
+                                const mgl_rect_t *painted,uint8_t painted_n){
+    for(uint8_t i=0;i<painted_n;i++){
+        if(painted[i].w<=0||painted[i].h<=0){
+            RENDER_ASSERT_FAIL("widget id=%u painted rect #%u non-positive (%d,%d,%d,%d)",
+                               w->id,i,painted[i].x,painted[i].y,painted[i].w,painted[i].h);
+        }
+        for(uint8_t j=i+1;j<painted_n;j++){
+            if(render_rects_overlap(&painted[i],&painted[j])){
+                RENDER_ASSERT_FAIL("widget id=%u painted rects #%u/#%u overlap",
+                                   w->id,i,j);
+            }
+        }
+    }
+    if(painted_n>=MGL_RENDER_ASSERT_MAX_RECTS){
+        MGL_LOG_ERROR(MGL_LOG_TAG_RENDER,
+                      "[render assert] widget id=%u painted rects overflow, coverage check skipped",
+                      w->id);
+        return;
+    }
+    for(uint8_t k=0;k<repaint_n;k++){
+        if(!render_rect_covered_by(&repaint[k],painted,painted_n)){
+            RENDER_ASSERT_FAIL("widget id=%u repaint rect #%u not fully covered",
+                               w->id,k);
+        }
+    }
+}
+
+//不变式：波及区只增不减——继承的clear和实际绘制的区域都必须传给子控件
+static void render_assert_clear(mgl_widget_t *w,
+                                const mgl_rect_t *cur_clear,uint8_t cur_clear_n,
+                                const mgl_rect_t *next_clear,uint8_t next_clear_n,
+                                const mgl_rect_t *painted,uint8_t painted_n){
+    for(uint8_t i=0;i<cur_clear_n;i++){
+        mgl_rect_t nc;
+        if(!mgl_rect_intersect(&w->bounds,&cur_clear[i],&nc)){continue;}
+        if(!render_rect_covered_by(&nc,next_clear,next_clear_n)){
+            RENDER_ASSERT_FAIL("widget id=%u inherited clear region not propagated",w->id);
+        }
+    }
+    for(uint8_t i=0;i<painted_n;i++){
+        mgl_rect_t nc;
+        if(!mgl_rect_intersect(&w->bounds,&painted[i],&nc)){continue;}
+        if(!render_rect_covered_by(&nc,next_clear,next_clear_n)){
+            RENDER_ASSERT_FAIL("widget id=%u painted region not propagated to children",w->id);
+        }
+    }
+}
+#endif
 /**
- * @brief 迭代遍历脏但未移动的容器子树，收集所有真正产生像素变化的叶子控件或移动容器的 prev∪bounds 区域
+ * @brief 迭代遍历脏但未移动的容器子树，收集所有真正产生像素变化的叶子控件或移动容器的prev∪bounds区域
  *
  * @param container 脏但未移动的容器
  * @param rects 脏矩形结果数组
@@ -336,7 +464,7 @@ static uint8_t render_collect_sub_dirty(mgl_widget_t *container,
             if(!is_container||changed){
                 //叶子控件或自身移动过的容器直接收集
                 mgl_rect_t d;
-                mgl_rect_union(&c->prev_bounds,&c->bounds,&d);
+                render_dirty_union(&c->prev_bounds,&c->bounds,&d);
                 count=render_add_dirty_rect(rects,count,&d);
             }else{
                 //脏但未移动的容器入栈，继续向下展开
@@ -345,7 +473,7 @@ static uint8_t render_collect_sub_dirty(mgl_widget_t *container,
                 }else{
                     //栈深度耗尽退化为收集该容器的全区域
                     mgl_rect_t d;
-                    mgl_rect_union(&c->prev_bounds,&c->bounds,&d);
+                    render_dirty_union(&c->prev_bounds,&c->bounds,&d);
                     count=render_add_dirty_rect(rects,count,&d);
                 }
             }
@@ -380,7 +508,7 @@ static uint8_t render_gather_dirty_rects(mgl_widget_t *w,mgl_rect_t rects[]){
         }else{
             //叶子控件或自身移动过的容器取其prev∪bounds
             mgl_rect_t d;
-            mgl_rect_union(&c->prev_bounds,&c->bounds,&d);
+            render_dirty_union(&c->prev_bounds,&c->bounds,&d);
             count=render_add_dirty_rect(rects,count,&d);
         }
     }
@@ -399,7 +527,7 @@ static uint8_t render_gather_dirty_rects(mgl_widget_t *w,mgl_rect_t rects[]){
 
     if(include_self){
         mgl_rect_t sr;
-        mgl_rect_union(&w->prev_bounds,&w->bounds,&sr);
+        render_dirty_union(&w->prev_bounds,&w->bounds,&sr);
         uint8_t j=0;
         for(uint8_t i=0;i<count;i++){
             if(rects[i].x<sr.x || rects[i].y<sr.y ||
@@ -482,10 +610,23 @@ void mgl_render_widget(mgl_widget_t *root,const mgl_rect_t *screen_clip,mgl_rect
             }
         }
 
+#if MGL_RENDER_ASSERT
+        mgl_rect_t assert_painted[MGL_RENDER_ASSERT_MAX_RECTS];
+        uint8_t assert_painted_count=0;
+#endif
+
         if(repaint_count>0){
+#if MGL_RENDER_ASSERT
+            render_paint_ctx_t pc={w,clear_rects,&clear_count,flush_rects,flush_count,
+                                   assert_painted,&assert_painted_count};
+#else
             render_paint_ctx_t pc={w,clear_rects,&clear_count,flush_rects,flush_count};
+#endif
             render_paint_union(&pc,repaint,repaint_count);
             w->dirty=0;
+#if MGL_RENDER_ASSERT
+            render_assert_paint(w,repaint,repaint_count,assert_painted,assert_painted_count);
+#endif
         }
         // #endregion
 
@@ -499,6 +640,10 @@ void mgl_render_widget(mgl_widget_t *root,const mgl_rect_t *screen_clip,mgl_rect
                 render_add_rect_dedup(next_clear,&next_clear_count,&nc);
             }
         }
+#if MGL_RENDER_ASSERT
+        render_assert_clear(w,cur_clear,cur_clear_count,next_clear,next_clear_count,
+                            assert_painted,assert_painted_count);
+#endif
         // #endregion
 
         // #region mgl_render_widget_step6

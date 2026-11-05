@@ -6,6 +6,8 @@ MGL_DIRTY_RECT_MAX_COUNT
 
 MGL_LOG_ENABLE_RENDER / MGL_LOG_ENABLE_RENDER_DETAIL / MGL_LOG_ENABLE_LAYOUT
 
+MGL_RENDER_ASSERT
+
 MGL_FPS_LOG
 :::
 MINGL的渲染器负责**把脏控件画到屏幕上**，并且**尽量只画必须画的部分**。
@@ -179,3 +181,14 @@ repaint = (dirty_rects[i] ∩ cur_clip)  ∪  (bounds ∩ cur_clear[i])
 |-|-|-|
 |PAINT|该控件在某个不相交块上被绘制|该块属于`repaint`并集|
 |不出现|完全跳过|不可见、在裁剪区外、或`repaint`并集为空|
+
+## 不变式断言（调试）
+
+开启`MGL_RENDER_ASSERT`（默认关闭，仅限开发期；发布固件应关闭）后，渲染器会在每帧验证以下不变式，违反时打印 `[render assert]`（含控件id与冲突矩形）并触发 `assert(0)`：
+
+- 每个控件实际绘制的块面积为正；
+- 同一控件的绘制块**两两不相交**（保证半透明每像素最多合成一次）；
+- 绘制块的并集**完整覆盖**本帧的`repaint`并集（不漏画）；
+- 传给子控件的`next_clear`覆盖继承的波及区与本控件实际绘制的区域（波及只增不减）。
+
+这些检查会增加CPU与栈开销，仅用于开发期捕获像素级回归，不要在发布构建中开启。
