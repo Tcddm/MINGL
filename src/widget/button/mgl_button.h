@@ -32,6 +32,7 @@ typedef struct {
     const mgl_bitmap_t *bmp;
     uint8_t spacing;
     uint8_t padding;
+    MGL_WIDGET_TEXT_WRAP_ARGS_FIELD
     MGL_WIDGET_BASE_ARGS_FIELD
     MGL_WIDGET_PAINTER_ARGS_FIELD_NAME(foreground)
     MGL_WIDGET_PAINTER_ARGS_FIELD_NAME(background)
@@ -46,6 +47,7 @@ typedef struct {
     uint8_t spacing;
     uint8_t padding;
     uint8_t state;
+    MGL_WIDGET_TEXT_STYLE_FIELD
     MGL_WIDGET_PAINTER_FIELD_NAME(foreground)
     MGL_WIDGET_PAINTER_FIELD_NAME(background)
     MGL_WIDGET_ROUND_RADIUS_FIELD

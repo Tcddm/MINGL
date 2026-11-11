@@ -1,0 +1,3 @@
+text_wrap|mgl_text_wrap_t|MGL_TEXT_WRAP_NONE|自动换行方式（NONE/CHAR/WORD）
+text_ellipsis|mgl_text_ellipsis_t|MGL_TEXT_ELLIPSIS_NONE|放不下时是否在末尾绘制省略号
+max_lines|mgl_coord_t|0|最多显示行数，0表示由盒子高度决定

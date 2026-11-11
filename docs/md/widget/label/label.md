@@ -11,6 +11,7 @@ font|const [mgl_font_t](/core/types.md#mgl_font_t) *|NULL|字体
 line_spacing|mgl_coord_t|0|行间距（额外像素）
 text_align_h|mgl_text_align_t|MGL_TEXT_ALIGN_START|水平对齐
 text_align_v|mgl_text_align_t|MGL_TEXT_ALIGN_START|垂直对齐
+<!--@include: @/snippets/text_wrap_args.md-->
 ### 框架便捷宏参数
 参数|类型|默认值|说明
 -|-|-|-

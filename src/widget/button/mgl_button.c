@@ -25,7 +25,13 @@ static void draw(mgl_draw_ctx_t *ctx){
 
     if(button->text&&button->font){
         mgl_coord_t text_w=0,text_h=0;
-        mgl_font_get_text_size(button->font,button->text,0,&text_w,&text_h);
+        mgl_coord_t text_max_w=content_w;
+        if(button->bmp){
+            text_max_w=(mgl_coord_t)(text_max_w-button->bmp->w-button->spacing);
+        }
+        if(text_max_w<0){text_max_w=0;}
+        mgl_font_measure_text_box(button->font,button->text,&button->text_style,
+                                  text_max_w,&text_w,&text_h);
         items[count].width=text_w;
         items[count].height=text_h;
         count++;
@@ -51,8 +57,7 @@ static void draw(mgl_draw_ctx_t *ctx){
     }
 
     if(button->text&&button->font){
-        mgl_ctx_draw_text_box(ctx,&items[idx].bounds,
-                              MGL_TEXT_ALIGN_CENTER,MGL_TEXT_ALIGN_CENTER,0,0,
+        mgl_ctx_draw_text_box(ctx,&items[idx].bounds,&button->text_style,
                               button->text,button->font,&button->foreground);
     }
 
@@ -76,7 +81,16 @@ static void measure(mgl_widget_t *self,
 
     if(button->text&&button->font){
         mgl_coord_t text_w=0,text_h=0;
-        mgl_font_get_text_size(button->font,button->text,0,&text_w,&text_h);
+        mgl_coord_t avail=32767;
+        if(cw.mode!=MGL_MEASURE_NONE&&cw.value>button->padding*2){
+            avail=(mgl_coord_t)(cw.value-button->padding*2);
+        }
+        if(button->bmp){
+            avail=(mgl_coord_t)(avail-button->bmp->w-button->spacing);
+            if(avail<0){avail=0;}
+        }
+        mgl_font_measure_text_box(button->font,button->text,&button->text_style,
+                                  avail,&text_w,&text_h);
         items[count].width=text_w;
         items[count].height=text_h;
         count++;
@@ -132,6 +146,12 @@ void *mgl_button_init(void *memory,const void *args){
     button->bmp=button_args->bmp;
     MGL_WIDGET_FIELD_HANDLE_DEFAULT(button,button_args,spacing,MGL_BUTTON_DEFAULT_SPACING);
     MGL_WIDGET_FIELD_HANDLE_DEFAULT(button,button_args,padding,MGL_BUTTON_DEFAULT_PADDING);
+
+    button->text_style=(mgl_text_style_t){
+        .align_h=MGL_TEXT_ALIGN_CENTER,
+        .align_v=MGL_TEXT_ALIGN_CENTER,
+    };
+    MGL_WIDGET_TEXT_WRAP_FIELD_HANDLE(button,button_args);
 
     MGL_WIDGET_BASE_FIELD_HANDLE(button,button_args);
     MGL_WIDGET_ROUND_RADIUS_FIELD_HANDLE(button,button_args);

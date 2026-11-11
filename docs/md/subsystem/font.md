@@ -66,9 +66,12 @@ current_x = (mgl_coord_t)(current_x + glyph->adv);
 
 ### 文本尺寸计算
 
-`mgl_font_get_text_size` 按 `\n` 分行，逐行累加 `adv`，返回**最大行宽**与**总高度**（首行 `font_size`，之后每行为 `font_size + line_spacing`）。`\r` 会被忽略。用于布局时 `measure()` 计算控件的自然尺寸。
+`mgl_font_measure_text_box`按样式与可用宽度断行，逐行累加`adv`，返回**实际占用宽度**与**总高度**（首行`font_size`，之后每行为`font_size + line_spacing`）。`\r`会被忽略。用于布局时 `measure()`计算控件的尺寸，不换行时传入足够大的可用宽度即可得到自然尺寸。
 
-绘制侧：`mgl_ctx_draw_text` 支持 `\n` 换行（左对齐、行高为 `font_size`）；需要水平/垂直对齐或行距时用 `mgl_ctx_draw_text_box`，传入盒子与对齐方式即可，换行与逐行定位都由框架处理。
+绘制侧：`mgl_ctx_draw_text`支持`\n`换行（左对齐，行高为`font_size`），需要对齐，行距，自动换行或省略号时用`mgl_ctx_draw_text_box`，传入盒子与`mgl_text_style_t`即可，断行与逐行定位都由框架处理。
+
+生成器会为每个字号固定注入`…`（U+2026），保证省略号始终有字形可用。
+
 ## 声明宏
 
 字体系统对外暴露的核心 API 是四个宏。它们有两个作用：标记文本让字体生成工具提取字符集，以及在控件声明中指定字体。

@@ -2,6 +2,7 @@ from pathlib import Path
 import re,sys,os,freetype,kconfiglib,argparse
 
 ASCII_PRINTABLE=''.join(chr(i) for i in range(0x20, 0x7F))
+REQUIRED_CHARS='\u2026'
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KCONFIG=os.path.join(ROOT, "Kconfig")
 CONFIG=os.path.join(ROOT, ".config")
@@ -258,6 +259,8 @@ def generate_all(charsets,bpp:int,font_path:str):
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     for size, chars in sorted(charsets.items()):
         if not chars: continue
+        chars = set(chars)
+        chars.update(REQUIRED_CHARS)
         output = os.path.join(OUTPUT_DIR, f"mgl_default_font_{size}px.c")
         generate_mgl_font(
             font_path = font_path,

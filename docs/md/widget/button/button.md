@@ -11,6 +11,7 @@ font|const [mgl_font_t](/core/types.md#mgl_font_t) *|NULL|字体
 bmp|const [mgl_bitmap_t](/core/types.md#mgl_bitmap_t) *|NULL|显示的图片
 spacing|uint8_t|MGL_BUTTON_DEFAULT_SPACING(4)|图片与文本间距
 padding|uint8_t|MGL_BUTTON_DEFAULT_PADDING(8)|水平内边距
+<!--@include: @/snippets/text_wrap_args.md-->
 ### 框架便捷宏参数
 参数|类型|默认值|说明
 -|-|-|-

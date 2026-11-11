@@ -119,19 +119,172 @@ static const mgl_glyph_t *mgl_font_find_glyph(const mgl_font_t *font,uint32_t co
             mgl_glyph_cmp
     );
 }
-static mgl_coord_t mgl_text_line_width(const mgl_font_t *font,const char *str){
-    mgl_coord_t w=0;
-    while(*str&&*str!='\n'){
-        uint32_t code=mgl_utf8_decode(&str);
+static mgl_coord_t mgl_text_char_adv(const mgl_font_t *font,uint32_t code){
+    const mgl_glyph_t *glyph=mgl_font_find_glyph(font,code);
+    if(glyph){return glyph->adv;}
+    return (mgl_coord_t)(font->font_size+1);
+}
+static bool mgl_text_is_space(uint32_t code){
+    return code==' '||code=='\t';
+}
+static bool mgl_text_is_break_char(uint32_t code){
+    switch(code){
+        case ' ':case '\t':
+        case ',':case '.':case ';':case ':':
+        case '-':case '_':case ')':case ']':case '}':
+            return true;
+        default:
+            return false;
+    }
+}
+static mgl_coord_t mgl_text_ellipsis_dot(const mgl_font_t *font){
+    mgl_coord_t dot=(mgl_coord_t)(font->font_size/8);
+    if(dot<1){return (mgl_coord_t)1;}
+    return dot;
+}
+static mgl_coord_t mgl_text_ellipsis_width(const mgl_font_t *font){
+    const mgl_glyph_t *glyph=mgl_font_find_glyph(font,0x2026);
+    if(glyph){return glyph->adv;}
+    glyph=mgl_font_find_glyph(font,'.');
+    if(glyph){return (mgl_coord_t)(glyph->adv*3);}
+    return (mgl_coord_t)(mgl_text_ellipsis_dot(font)*5);
+}
+
+typedef struct{
+    const char *start;
+    const char *end;
+    const char *next;
+    mgl_coord_t width;
+    bool has_more;
+    bool truncated;
+} mgl_text_line_t;
+
+static mgl_text_line_t mgl_text_layout_line(const mgl_font_t *font,
+                                            const char *str,
+                                            mgl_coord_t max_w,
+                                            mgl_text_wrap_t wrap,
+                                            mgl_coord_t reserve_w){
+    mgl_text_line_t line={.start=str,.end=str,.next=str,.width=0,.has_more=false,.truncated=false};
+    const char *p=str;
+
+    for(;;){
+        const char *q=p;
+        uint32_t code=mgl_utf8_decode(&q);
+        if(code=='\r'){p=q;continue;}
+        if(wrap!=MGL_TEXT_WRAP_NONE&&mgl_text_is_space(code)){p=q;continue;}
+        break;
+    }
+    line.start=p;
+    line.end=p;
+    line.next=p;
+    if(!*p){return line;}
+
+    mgl_coord_t available=-1;
+    if(wrap!=MGL_TEXT_WRAP_NONE||reserve_w>0){
+        available=(mgl_coord_t)(max_w-reserve_w);
+        if(available<0){available=0;}
+    }
+
+    const char *best_end=NULL;
+    const char *best_next=NULL;
+    mgl_coord_t best_width=0;
+    mgl_coord_t width=0;
+
+    while(*p){
+        const char *q=p;
+        uint32_t code=mgl_utf8_decode(&q);
+        if(code=='\n'){
+            line.end=p;
+            line.next=q;
+            line.width=width;
+            line.has_more=(*q!='\0');
+            return line;
+        }
+        if(code=='\r'){p=q;continue;}
+
+        mgl_coord_t adv=mgl_text_char_adv(font,code);
+        if(available>=0&&(mgl_coord_t)(width+adv)>available&&p!=line.start){
+            if(wrap==MGL_TEXT_WRAP_WORD&&best_end!=NULL&&best_next!=NULL){
+                line.end=best_end;
+                line.next=best_next;
+                line.width=best_width;
+                line.has_more=(*best_next!='\0');
+                line.truncated=(reserve_w>0);
+                return line;
+            }
+            line.end=p;
+            line.width=width;
+            line.truncated=true;
+            if(wrap==MGL_TEXT_WRAP_NONE){
+                const char *r=p;
+                while(*r&&*r!='\n'){r++;}
+                line.next=(*r=='\n')?(r+1):r;
+            }else{
+                line.next=p;
+            }
+            line.has_more=(*line.next!='\0');
+            return line;
+        }
+
+        if(wrap==MGL_TEXT_WRAP_WORD&&mgl_text_is_break_char(code)){
+            if(mgl_text_is_space(code)){
+                if(p>line.start){
+                    best_end=p;
+                    best_next=q;
+                    best_width=width;
+                }
+            }else{
+                best_end=q;
+                best_next=q;
+                best_width=(mgl_coord_t)(width+adv);
+            }
+        }
+
+        width=(mgl_coord_t)(width+adv);
+        p=q;
+    }
+    line.end=p;
+    line.next=p;
+    line.width=width;
+    line.has_more=false;
+    return line;
+}
+
+static void mgl_text_draw_range(mgl_draw_ctx_t *ctx,mgl_coord_t x,mgl_coord_t y,uint8_t flags,const char *str,const char *end,const mgl_font_t *font,const mgl_painter_t *painter){
+    mgl_coord_t current_x=x;
+    const char *p=str;
+    while(p<end&&*p&&*p!='\n'){
+        uint32_t code=mgl_utf8_decode(&p);
         if(code=='\r'){continue;}
         const mgl_glyph_t *glyph=mgl_font_find_glyph(font,code);
-        if(glyph){
-            w=(mgl_coord_t)(w+glyph->adv);
+        if(glyph!=NULL){
+            mgl_draw_glyph(ctx,current_x,y,flags,glyph,font,painter);
+            current_x=(mgl_coord_t)(current_x+glyph->adv);
         }else{
-            w=(mgl_coord_t)(w+font->font_size+1);
+            mgl_coord_t sz=font->font_size;
+            mgl_ctx_fill_rect(ctx,current_x,(mgl_coord_t)(y-font->baseline),sz,sz,painter);
+            current_x=(mgl_coord_t)(current_x+sz+1);
         }
     }
-    return w;
+}
+static void mgl_text_draw_ellipsis(mgl_draw_ctx_t *ctx,mgl_coord_t x,mgl_coord_t y,uint8_t flags,const mgl_font_t *font,const mgl_painter_t *painter){
+    const mgl_glyph_t *glyph=mgl_font_find_glyph(font,0x2026);
+    if(glyph){
+        mgl_draw_glyph(ctx,x,y,flags,glyph,font,painter);
+        return;
+    }
+    glyph=mgl_font_find_glyph(font,'.');
+    if(glyph){
+        for(int i=0;i<3;i++){
+            mgl_draw_glyph(ctx,(mgl_coord_t)(x+i*glyph->adv),y,flags,glyph,font,painter);
+        }
+        return;
+    }
+    mgl_coord_t dot=mgl_text_ellipsis_dot(font);
+    mgl_coord_t step=(mgl_coord_t)(dot*2);
+    for(int i=0;i<3;i++){
+        mgl_ctx_fill_rect(ctx,(mgl_coord_t)(x+i*step),(mgl_coord_t)(y-dot),dot,dot,painter);
+    }
 }
 static void mgl_text_draw_line(mgl_draw_ctx_t *ctx,mgl_coord_t x,mgl_coord_t y,uint8_t flags,const char *str,const mgl_font_t *font,const mgl_painter_t *painter){
     mgl_coord_t current_x=x;
@@ -161,72 +314,124 @@ void mgl_ctx_draw_text(mgl_draw_ctx_t *ctx,mgl_coord_t x,mgl_coord_t y,uint8_t f
         baseline=(mgl_coord_t)(baseline+font->font_size);
     }
 }
-void mgl_ctx_draw_text_box(mgl_draw_ctx_t *ctx,const mgl_rect_t *box,mgl_text_align_t align_h,mgl_text_align_t align_v,mgl_coord_t line_spacing,uint8_t flags,const char *str,const mgl_font_t *font,const mgl_painter_t *painter){
-    if(!box||!str||!font){return;}
+void mgl_ctx_draw_text_box(mgl_draw_ctx_t *ctx,const mgl_rect_t *box,
+                           const mgl_text_style_t *style,
+                           const char *str,const mgl_font_t *font,
+                           const mgl_painter_t *painter){
+    if(!box||!style||!str||!font){return;}
+    if(box->w<=0||box->h<=0){return;}
 
-    mgl_coord_t max_w=0;
-    mgl_coord_t lines=0;
+    mgl_coord_t line_advance=(mgl_coord_t)(font->font_size+style->line_spacing);
+    if(line_advance<font->font_size){line_advance=font->font_size;}
+    mgl_coord_t ellipsis_w=mgl_text_ellipsis_width(font);
+
+    mgl_coord_t total_lines=0;
     const char *p=str;
     for(;;){
-        mgl_coord_t w=mgl_text_line_width(font,p);
-        if(w>max_w){max_w=w;}
-        lines++;
-        while(*p&&*p!='\n'){p++;}
-        if(!*p){break;}
-        p++;
+        mgl_text_line_t line=mgl_text_layout_line(font,p,box->w,style->wrap,0);
+        total_lines++;
+        if(!line.has_more){break;}
+        if(line.next<=p){break;}
+        p=line.next;
     }
+    if(total_lines<1){total_lines=1;}
 
-    mgl_coord_t line_advance=(mgl_coord_t)(font->font_size+line_spacing);
-    mgl_coord_t total_h=(mgl_coord_t)(font->font_size+(lines-1)*line_advance);
+    mgl_coord_t max_lines=style->max_lines;
+    if(max_lines<=0){
+        if(box->h>=font->font_size&&line_advance>0){
+            max_lines=(mgl_coord_t)((box->h-font->font_size)/line_advance+1);
+        }else{
+            max_lines=1;
+        }
+    }
+    if(max_lines<1){max_lines=1;}
 
+    mgl_coord_t visible_lines=(mgl_coord_t)(total_lines<max_lines?total_lines:max_lines);
+    bool vertical_clip=(total_lines>max_lines);
+
+    mgl_coord_t total_h=(mgl_coord_t)(font->font_size+(visible_lines-1)*line_advance);
     mgl_coord_t v_off=0;
-    if(align_v==MGL_TEXT_ALIGN_CENTER){v_off=(mgl_coord_t)((box->h-total_h)/2);}
-    else if(align_v==MGL_TEXT_ALIGN_END){v_off=(mgl_coord_t)(box->h-total_h);}
+    if(style->align_v==MGL_TEXT_ALIGN_CENTER){v_off=(mgl_coord_t)((box->h-total_h)/2);}
+    else if(style->align_v==MGL_TEXT_ALIGN_END){v_off=(mgl_coord_t)(box->h-total_h);}
     if(v_off<0){v_off=0;}
 
     mgl_coord_t baseline=(mgl_coord_t)(box->y+v_off+font->baseline);
     p=str;
-    for(mgl_coord_t i=0;i<lines;i++){
-        mgl_coord_t w=mgl_text_line_width(font,p);
+    for(mgl_coord_t i=0;i<visible_lines;i++){
+        bool last=(i==visible_lines-1);
+        mgl_text_line_t line;
+
+        if(style->wrap==MGL_TEXT_WRAP_NONE){
+            line=mgl_text_layout_line(font,p,box->w,style->wrap,0);
+            if(style->ellipsis==MGL_TEXT_ELLIPSIS_END
+               &&(line.width>box->w||(last&&vertical_clip&&line.has_more))){
+                line=mgl_text_layout_line(font,p,box->w,style->wrap,ellipsis_w);
+            }
+        }else{
+            mgl_coord_t reserve=(mgl_coord_t)((last&&vertical_clip)?ellipsis_w:0);
+            line=mgl_text_layout_line(font,p,box->w,style->wrap,reserve);
+        }
+
+        bool draw_ellipsis=(style->ellipsis==MGL_TEXT_ELLIPSIS_END)
+                           &&(line.truncated||(last&&vertical_clip&&line.has_more));
+
+        mgl_coord_t display_w=line.width;
+        if(draw_ellipsis){display_w=(mgl_coord_t)(display_w+ellipsis_w);}
+
         mgl_coord_t h_off=0;
-        if(align_h==MGL_TEXT_ALIGN_CENTER){h_off=(mgl_coord_t)((box->w-w)/2);}
-        else if(align_h==MGL_TEXT_ALIGN_END){h_off=(mgl_coord_t)(box->w-w);}
+        if(style->align_h==MGL_TEXT_ALIGN_CENTER){h_off=(mgl_coord_t)((box->w-display_w)/2);}
+        else if(style->align_h==MGL_TEXT_ALIGN_END){h_off=(mgl_coord_t)(box->w-display_w);}
         if(h_off<0){h_off=0;}
-        mgl_text_draw_line(ctx,(mgl_coord_t)(box->x+h_off),baseline,flags,p,font,painter);
-        while(*p&&*p!='\n'){p++;}
-        if(!*p){break;}
-        p++;
+
+        mgl_text_draw_range(ctx,(mgl_coord_t)(box->x+h_off),baseline,style->flags,line.start,line.end,font,painter);
+        if(draw_ellipsis){
+            mgl_text_draw_ellipsis(ctx,(mgl_coord_t)(box->x+h_off+line.width),baseline,style->flags,font,painter);
+        }
+
+        if(!line.has_more){break;}
+        p=line.next;
         baseline=(mgl_coord_t)(baseline+line_advance);
     }
 }
-void mgl_font_get_text_size(const mgl_font_t *font,const char *text,mgl_coord_t line_spacing,mgl_coord_t *out_w,mgl_coord_t *out_h){
+void mgl_font_measure_text_box(const mgl_font_t *font,const char *text,
+                               const mgl_text_style_t *style,
+                               mgl_coord_t max_w,
+                               mgl_coord_t *out_w,mgl_coord_t *out_h){
     if(out_w){*out_w=0;}
     if(out_h){*out_h=0;}
     if(!font){return;}
+    mgl_text_style_t defaults={0};
+    if(!style){style=&defaults;}
     if(!text){
         if(out_h){*out_h=font->font_size;}
         return;
     }
-    mgl_coord_t max_w=0,line_w=0;
-    mgl_coord_t lines=1;
-    while(*text){
-        uint32_t code=mgl_utf8_decode(&text);
-        if(code=='\n'){
-            if(line_w>max_w){max_w=line_w;}
-            line_w=0;
-            lines++;
-            continue;
-        }
-        if(code=='\r'){continue;}
-        const mgl_glyph_t *glyph=mgl_font_find_glyph(font,code);
-        if(glyph){
-            line_w=(mgl_coord_t)(line_w+glyph->adv);
-        }else{
-            line_w=(mgl_coord_t)(line_w+font->font_size+1);
-        }
+
+    mgl_coord_t line_advance=(mgl_coord_t)(font->font_size+style->line_spacing);
+    if(line_advance<font->font_size){line_advance=font->font_size;}
+
+    const char *p=text;
+    mgl_coord_t lines=0;
+    mgl_coord_t max_line_w=0;
+    for(;;){
+        mgl_text_line_t line=mgl_text_layout_line(font,p,max_w,style->wrap,0);
+        if(line.width>max_line_w){max_line_w=line.width;}
+        lines++;
+        if(!line.has_more){break;}
+        if(line.next<=p){break;}
+        p=line.next;
     }
-    if(line_w>max_w){max_w=line_w;}
-    mgl_coord_t line_advance=(mgl_coord_t)(font->font_size+line_spacing);
-    if(out_w){*out_w=max_w;}
-    if(out_h){*out_h=(mgl_coord_t)(font->font_size+(lines-1)*line_advance);}
+    if(lines<1){lines=1;}
+    if(style->max_lines>0&&lines>style->max_lines){lines=style->max_lines;}
+
+    if(out_w){
+        mgl_coord_t w=max_line_w;
+        bool clamp=(style->wrap!=MGL_TEXT_WRAP_NONE)
+                   ||(style->ellipsis==MGL_TEXT_ELLIPSIS_END);
+        if(clamp&&max_w>0&&w>max_w){w=max_w;}
+        *out_w=w;
+    }
+    if(out_h){
+        *out_h=(mgl_coord_t)(font->font_size+(lines-1)*line_advance);
+    }
 }

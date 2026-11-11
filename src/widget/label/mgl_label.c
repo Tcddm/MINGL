@@ -3,9 +3,7 @@
 static void draw(mgl_draw_ctx_t *ctx) {
     mgl_widget_t *self=ctx->widget;
     mgl_label_t *label=container_of(self,mgl_label_t,base);
-    mgl_ctx_draw_text_box(ctx,&self->bounds,
-                          label->text_align_h,label->text_align_v,
-                          label->line_spacing,0,
+    mgl_ctx_draw_text_box(ctx,&self->bounds,&label->text_style,
                           label->text,label->font,&label->painter);
 }
 
@@ -19,7 +17,8 @@ static void measure(mgl_widget_t *self,
     mgl_coord_t text_w=0;
     mgl_coord_t text_h=0;
     if(font&&text){
-        mgl_font_get_text_size(font,text,label->line_spacing,&text_w,&text_h);
+        mgl_coord_t max_w=(cw.mode==MGL_MEASURE_NONE)?32767:cw.value;
+        mgl_font_measure_text_box(font,text,&label->text_style,max_w,&text_w,&text_h);
     }
 
     MGL_MEASURE_RESOLVE(self->pref_w,text_w,cw,out_w);
@@ -39,8 +38,7 @@ void *mgl_label_init(void *memory,const void *args){
 
     label->text=label_args->text;
     label->font=label_args->font;
-    label->line_spacing=label_args->line_spacing;
-    MGL_TEXT_ALIGN_FIELD_HANDLE(label,label_args);
+    MGL_WIDGET_TEXT_STYLE_FIELD_HANDLE(label,label_args);
 
     MGL_WIDGET_BASE_FIELD_HANDLE(label,label_args);
     MGL_WIDGET_PAINTER_FIELD_HANDLE_DEFAULT(label,label_args,MGL_THEME_FG());

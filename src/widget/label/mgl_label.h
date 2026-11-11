@@ -14,8 +14,7 @@ void *mgl_label_init(void *memory,const void *args);
 typedef struct {
     char *text;
     const mgl_font_t *font;
-    mgl_coord_t line_spacing;
-    MGL_TEXT_ALIGN_ARGS_FIELD
+    MGL_WIDGET_TEXT_STYLE_ARGS_FIELD
     MGL_WIDGET_BASE_ARGS_FIELD
     MGL_WIDGET_PAINTER_ARGS_FIELD
 } mgl_label_args_t;
@@ -24,8 +23,7 @@ typedef struct {
     mgl_widget_t base;
     const char *text;
     const mgl_font_t *font;
-    mgl_coord_t line_spacing;
-    MGL_TEXT_ALIGN_FIELD
+    MGL_WIDGET_TEXT_STYLE_FIELD
     MGL_WIDGET_PAINTER_FIELD
 } mgl_label_t;
 // #endregion
