@@ -67,6 +67,14 @@ export default defineConfig({
 			  { text: '日志系统', link: '/subsystem/logger' },
 			  { text: '画笔系统', link: '/subsystem/painter' },
 			  { text: '主题系统', link: '/subsystem/theme' },
+			  {
+                text: '浮层系统',
+                collapsed: false,
+                items: [
+                  { text: '概述', link: '/subsystem/overlay/overlay' },
+				  { text: 'Toast', link: '/subsystem/overlay/toast/toast' }
+                ]
+              },
 			  { text: '字体系统', link: '/subsystem/font' }
             ]
           },

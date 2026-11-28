@@ -11,13 +11,14 @@ static void on_toast_timeout(void *data){
     mgl_timer_stop(&g_timer);
 }
 
-void mgl_toast_show(const char *str,uint32_t duration_ms){
-    mgl_widget_t *w=mgl_overlay_find_widget_by_id(MGL_OVERLAY_TOAST);
-    if(!w){ return;}
+bool mgl_toast_show(const char *str,uint32_t duration_ms){
+    mgl_widget_t *w=mgl_overlay_find_widget_by_id(MGL_OVERLAY_ID_TOAST);
+    if(!w){ return false;}
     mgl_label_t *l=container_of(mgl_widget_find_by_id(w,1),mgl_label_t,base);
-    if(!l){ return;}
+    if(!l){ return false;}
     mgl_widget_set_text(l,text,str);
     mgl_overlay_show(w);
     mgl_timer_init(&g_timer,duration_ms,false,on_toast_timeout,w);
     mgl_timer_restart(&g_timer);
+    return true;
 }

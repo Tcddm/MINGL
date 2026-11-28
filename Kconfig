@@ -1,41 +1,33 @@
 mainmenu "MINGL 配置"
 
+menu "平台"
+
 choice
     prompt "目标平台"
     default MGL_PLATFORM_SDL
 config MGL_PLATFORM_SDL
     bool "SDL2模拟器"
 config MGL_PLATFORM_FB
-    bool "Linux FrameBuffer"	
+    bool "Linux Framebuffer"
 endchoice
 
 osource "platform/sdl/Kconfig"
 osource "platform/fb/Kconfig"
 
-menu "硬件加速特性"
+endmenu
 
-config MGL_HW_ACCEL_FILL_RECT
-    bool "填充矩形"
-	depends on MGL_FRAMEBUFFER_NONE
-config MGL_HW_ACCEL_BIT_BLT
-    bool "位图传输"
-	depends on MGL_FRAMEBUFFER_NONE
-config MGL_HW_ACCEL_ALPHA_BLEND
-    bool "alpha混合"
-config MGL_HW_ACCEL_NEON
-    bool "ARM NEON (CPU SIMD)"
-    depends on !MGL_FRAMEBUFFER_NONE
-	
-endmenu	
-	
+menu "显示"
+
 config MGL_SCREEN_WIDTH
     int "屏幕宽度（px）"
+    range 16 4096
+    default 800 if MGL_PLATFORM_FB
     default 480
 config MGL_SCREEN_HEIGHT
     int "屏幕高度（px）"
+    range 16 4096
+    default 480 if MGL_PLATFORM_FB
     default 320
-
-menu "图形缓冲"
 
 choice
     prompt "帧缓冲模式"
@@ -44,141 +36,260 @@ choice
 
 config MGL_FRAMEBUFFER_NONE
     bool "无缓冲（直接写屏）"
+    help
+      绘制直接通过HAL写入屏幕，不额外分配帧缓冲内存。
 
 config MGL_FRAMEBUFFER_INTERNAL
     bool "内部缓冲（框架分配）"
+    help
+      框架按屏幕尺寸分配一块静态帧缓冲，绘制先写入内存再统一刷新。
 
 config MGL_FRAMEBUFFER_EXTERNAL
-    bool "外部缓冲（用户提供）"
+    bool "外部缓冲（调用方提供）"
+    help
+      由平台或应用通过mgl_hal_set_fb提供帧缓冲。Linux FB平台会自动分配并设置。
 
 endchoice
 
-endmenu	
-	
+endmenu
+
+menu "渲染"
+
+config MGL_DIRTY_RECT_MAX_COUNT
+    int "单控件最大合并脏矩形数"
+    range 1 32
+    default 4
+    help
+      本帧局部刷新时，单个控件最多保留的脏矩形数量。
+      数值越大刷新区域越精确，但会占用更多栈空间。
+
+menu "硬件加速"
+
+config MGL_HW_ACCEL_FILL_RECT
+    bool "填充矩形"
+    default y if MGL_PLATFORM_SDL
+    depends on MGL_FRAMEBUFFER_NONE
+    help
+      由HAL提供mgl_hal_fill_rect的硬件实现。
+
+config MGL_HW_ACCEL_BIT_BLT
+    bool "位图传输"
+    default y if MGL_PLATFORM_SDL
+    depends on MGL_FRAMEBUFFER_NONE
+    help
+      由HAL提供mgl_hal_bit_blt的硬件实现。
+
+config MGL_HW_ACCEL_ALPHA_BLEND
+    bool "Alpha混合"
+    depends on MGL_FRAMEBUFFER_NONE
+    help
+      由HAL提供Alpha混合相关实现。
+      开启后mgl_hal_fill_rect_alpha和mgl_hal_bit_blt_alpha需要由平台实现。
+
+config MGL_HW_ACCEL_NEON
+    bool "ARM NEON（CPU SIMD）"
+    depends on !MGL_FRAMEBUFFER_NONE
+    help
+      使用ARM NEON加速帧缓冲填充。仅在有帧缓冲且目标为ARM时有效。
+
+endmenu
+
+endmenu
+
+menu "内存与容量"
+
 config MGL_PAGE_POOL_SIZE
     int "页面池大小（bytes）"
+    range 256 1048576
     default 2048
+    help
+      页面构建使用的静态内存池，所有页面控件都从这里分配。
+
 config MGL_PAGE_STACK_MAX_DEPTH
     int "页面栈深度"
+    range 1 64
     default 8
+    help
+      页面管理器最多同时保留的页面数量。
+
 config MGL_MAX_WIDGET_DEPTH
     int "控件最大嵌套深度"
+    range 1 64
     default 8
+    help
+      控件树允许的最大深度，影响渲染和事件遍历使用的临时栈。
+
 config MGL_HIT_TEST_MAX_DEPTH
     int "事件命中测试最大深度"
-    default 12	
-config MGL_DIRTY_RECT_MAX_COUNT
-    int "控件区域中最大合并矩形数"
-    default 4
-config MGL_TOUCH_MAX_FINGERS
-    int "触屏最多点数"
-    default 1
+    range 1 64
+    default 12
+    help
+      事件分发时允许向下查找的最大层级。建议不小于控件最大嵌套深度。
+
 config MGL_FILL_POLYGON_MAX_INTERSECTS
     int "填充多边形最大交点数"
+    range 1 4096
     default 128
-config MGL_OVERLAY
-    bool "全局Overlay支持"
+    help
+      填充多边形时使用的临时交点数组大小。
+
+config MGL_WIDGET_NAME_FIELD_ENABLE
+    bool "控件name字段"
     default y
+    help
+      为每个控件增加const char *name字段，用于日志和调试。
+      MCU发布版本可关闭以节省内存。
+
+endmenu
+
+menu "功能模块"
+
+osource "src/overlay/Kconfig"
+
 config MGL_TIMER_POOL_SIZE
-    int "全局定时器池大小"
+    int "可动态创建的定时器数量"
+    range 0 64
     default 4
+    help
+      供mgl_timer_create使用的静态定时器池大小。
+      设为0表示关闭动态定时器API。
+
 config MGL_TIMER_MAX_ACTIVE
-    int "同时活跃定时器上限"
+    int "同时运行的定时器上限"
+    range 0 64
     default 4
-menu "日志"
+    help
+      同时处于运行状态的定时器上限。
+      设为0表示关闭整个定时器子系统，相关API变为空实现。
 
-config MGL_LOG_ENABLE_DBG
-    bool "调试日志（DBG）"
-    default n
-	
-menu "调试日志选项"
-depends	on MGL_LOG_ENABLE_DBG
+endmenu
 
-config MGL_LOG_ENABLE_LAYOUT
-    bool "布局与测量日志"
+menu "输入"
+
+config MGL_TOUCH_MAX_FINGERS
+    int "触屏最多点数"
+    range 1 10
+    default 1
+    help
+      触摸数据结构支持的最大触点数量。
+
+endmenu
+
+menu "日志与调试"
+
+config MGL_LOG_ENABLE_ERROR
+    bool "错误日志（ERROR）"
     default y
-	
-config MGL_LOG_ENABLE_RENDER
-    bool "渲染日志"
-    default y
-config MGL_LOG_ENABLE_RENDER_DETAIL
-    bool "渲染详细日志"
-    default n
-    depends	on MGL_LOG_ENABLE_RENDER
-	
-config MGL_LOG_ENABLE_EVENT
-    bool "事件日志"
-    default y		
-	
-endmenu	
 
 config MGL_LOG_ENABLE_INFO
     bool "信息日志（INFO）"
     default y
 
-config MGL_LOG_ENABLE_ERROR
-    bool "错误日志（ERROR）"
+config MGL_LOG_ENABLE_DBG
+    bool "调试日志（DBG）"
+    default n
+
+menu "调试日志分类"
+    depends on MGL_LOG_ENABLE_DBG
+
+config MGL_LOG_ENABLE_LAYOUT
+    bool "布局与测量日志"
     default y
-	
+
+config MGL_LOG_ENABLE_RENDER
+    bool "渲染日志"
+    default y
+
+config MGL_LOG_ENABLE_RENDER_DETAIL
+    bool "渲染详细日志"
+    default n
+    depends on MGL_LOG_ENABLE_RENDER
+
+config MGL_LOG_ENABLE_EVENT
+    bool "事件日志"
+    default y
+
+endmenu
+
 config MGL_FPS_LOG
-    bool "FPS日志输出"
-    default y
-	
+    bool "FPS统计日志"
+    default n
+    help
+      周期性输出渲染帧数、空闲帧比例和render/flush耗时。
+
 config MGL_FPS_REPORT_INTERVAL_MS
     int "FPS日志输出间隔（ms）"
+    range 100 60000
     default 2000
-	depends on MGL_FPS_LOG		
-
-endmenu	
+    depends on MGL_FPS_LOG
 
 config MGL_RENDER_ASSERT
     bool "渲染不变式断言（调试）"
     default n
-
-config MGL_WIDGET_NAME_FIELD_ENABLE
-	bool "控件name字段"
-	default y
-config MGL_DEMO
-    bool "启用示例界面"
-    default y
-menu "示例界面"
-    depends on MGL_DEMO
-    choice
-        prompt "选择要编译的示例"
-        default MGL_DEMO_HELLO
-		config MGL_DEMO_HELLO
-            bool "Hello示例"
-        config MGL_DEMO_DEV
-            bool "开发示例 (dev)"
-    endchoice
+    help
+      每帧校验绘制区域是否越界、重叠或漏画，违反时打印并assert。
+      会显著增加耗时和栈占用，仅调试使用。
 
 endmenu
 
-menu "字体生成工具"
+menu "示例"
 
-config MGL_TOOL_ACCEL_FONT_GEN
-    bool "启用字体生成工具"
+config MGL_DEMO
+    bool "编译示例界面"
     default y
+    help
+      构建demo/<名称>并链接进主程序。
+
+menu "选择示例"
+    depends on MGL_DEMO
+
+choice
+    prompt "示例"
+    default MGL_DEMO_HELLO
+
+config MGL_DEMO_HELLO
+    bool "Hello示例"
+
+config MGL_DEMO_DEV
+    bool "开发示例 (dev)"
+
+endchoice
+
+endmenu
+
+endmenu
+
+menu "工具"
+
+config MGL_TOOL_FONT_GEN
+    bool "启用字体生成"
+    default y
+    help
+      根据源码中的MGL_STR/MGL_FMT自动生成字库。
+      关闭后需要自行提供mgl_font_*字体实现。
 
 config MGL_FONT_GEN_SCAN_PATH
     string "源码扫描路径"
     default "demo"
-	depends on !MGL_DEMO
-    depends on MGL_TOOL_ACCEL_FONT_GEN
+    depends on !MGL_DEMO
+    depends on MGL_TOOL_FONT_GEN
+    help
+      未启用示例时，字体生成工具扫描的源码目录。
 
 config MGL_FONT_GEN_FONT_PATH
     string "TTF字体目录"
     default "tools/font"
-    depends on MGL_TOOL_ACCEL_FONT_GEN
+    depends on MGL_TOOL_FONT_GEN
 
 config MGL_FONT_GEN_DEFAULT_FONT
     string "默认字体文件名"
     default "MiSans-Normal.ttf"
-    depends on MGL_TOOL_ACCEL_FONT_GEN
+    depends on MGL_TOOL_FONT_GEN
 
 config MGL_FONT_GEN_DEFAULT_SIZE
     int "默认字号（px）"
+    range 8 128
     default 16
-    depends on MGL_TOOL_ACCEL_FONT_GEN
+    depends on MGL_TOOL_FONT_GEN
 
-endmenu	
+endmenu

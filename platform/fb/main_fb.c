@@ -12,7 +12,7 @@ int main(int argc, char *argv[]){
 
     mgl_core_init();
 
-    if(!mgl_hal_fb_init(MGL_PLATFORM_FB_FB_DEVICE)){
+    if(!mgl_hal_fb_init(MGL_PLATFORM_FB_DEVICE)){
         fprintf(stderr,"Failed to initialize framebuffer\n");
         return EXIT_FAILURE;
     }

@@ -50,6 +50,18 @@ def get_char_bitmap(glyph, bpp: int) -> bytearray:
         return raw
     return get_char_bitmap_mono(glyph)
 
+def _write_if_changed(path: str, content: str) -> bool:
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                if f.read() == content:
+                    return False
+        except OSError:
+            pass
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+    return True
+
 # -----------------------------------------------------------------------------
 # 3. 写入C文件
 # -----------------------------------------------------------------------------
@@ -61,29 +73,31 @@ def write_font_c_file(
     bmp_data: bytearray,
     output_c: str
 ):
-    with open(output_c, "w", encoding="utf-8") as f:
-        f.write(f"// {font_size}px {bpp}bpp 高位在前 MSB\n")
-        f.write("#include \"font/mgl_font.h\"\n\n")
+    lines = []
+    lines.append(f"// {font_size}px {bpp}bpp 高位在前 MSB\n")
+    lines.append("#include \"font/mgl_font.h\"\n\n")
 
-        f.write(f"const uint8_t mgl_font_{font_size}px_bmp[] = {{\n")
-        for i in range(0, len(bmp_data), 16):
-            line = ", ".join(f"0x{x:02x}" for x in bmp_data[i:i+16])
-            f.write(f"  {line},\n")
-        f.write("};\n\n")
+    lines.append(f"const uint8_t mgl_font_{font_size}px_bmp[] = {{\n")
+    for i in range(0, len(bmp_data), 16):
+        line = ", ".join(f"0x{x:02x}" for x in bmp_data[i:i+16])
+        lines.append(f"  {line},\n")
+    lines.append("};\n\n")
 
-        f.write(f"const mgl_glyph_t mgl_font_{font_size}px_glyphs[] = {{\n")
-        for cp, w, h, ox, oy, ad, ob in glyphs:
-            f.write(f"    {{.code_point=0x{cp:04X},.w={w},.h={h},.ofs_x={ox},.ofs_y={oy},.adv={ad},.ofs_bmp={ob}}},\n")
-        f.write("};\n\n")
+    lines.append(f"const mgl_glyph_t mgl_font_{font_size}px_glyphs[] = {{\n")
+    for cp, w, h, ox, oy, ad, ob in glyphs:
+        lines.append(f"    {{.code_point=0x{cp:04X},.w={w},.h={h},.ofs_x={ox},.ofs_y={oy},.adv={ad},.ofs_bmp={ob}}},\n")
+    lines.append("};\n\n")
 
-        f.write(f"const mgl_font_t mgl_font_{font_size}px = {{\n")
-        f.write(f"    .font_size={font_size},\n")
-        f.write(f"    .bpp={bpp},\n")
-        f.write(f"    .baseline={baseline},\n")
-        f.write(f"    .glyph_count={len(glyphs)},\n")
-        f.write(f"    .glyphs=mgl_font_{font_size}px_glyphs,\n")
-        f.write(f"    .bmp=mgl_font_{font_size}px_bmp\n")
-        f.write("};\n")
+    lines.append(f"const mgl_font_t mgl_font_{font_size}px = {{\n")
+    lines.append(f"    .font_size={font_size},\n")
+    lines.append(f"    .bpp={bpp},\n")
+    lines.append(f"    .baseline={baseline},\n")
+    lines.append(f"    .glyph_count={len(glyphs)},\n")
+    lines.append(f"    .glyphs=mgl_font_{font_size}px_glyphs,\n")
+    lines.append(f"    .bmp=mgl_font_{font_size}px_bmp\n")
+    lines.append("};\n")
+
+    _write_if_changed(output_c, "".join(lines))
 
 # -----------------------------------------------------------------------------
 # 4. 生成单字号字体（增加异常捕获+过滤危险字符）
@@ -250,6 +264,8 @@ def scan_sources(dirs, default_size: int):
                 if hit_count > 0:
                     print(f"✅ 文件命中 {hit_count} 处字符串宏：{file_path}")
 
+    # MGL_STR 默认指向默认字号，即使没有命中任何文本也必须生成该字号
+    charsets.setdefault(default_size, set())
     return charsets
 
 # -----------------------------------------------------------------------------
@@ -258,9 +274,9 @@ def scan_sources(dirs, default_size: int):
 def generate_all(charsets,bpp:int,font_path:str):
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     for size, chars in sorted(charsets.items()):
-        if not chars: continue
         chars = set(chars)
         chars.update(REQUIRED_CHARS)
+        chars.add(' ')
         output = os.path.join(OUTPUT_DIR, f"mgl_default_font_{size}px.c")
         generate_mgl_font(
             font_path = font_path,
@@ -288,9 +304,7 @@ def update_header(sizes, default_size):
          lines+=[f"extern const mgl_font_t mgl_font_{sz}px;"]
     lines+=[f"#endif"]     
         
-    with open(h_file, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(lines) + '\n')
-        
+    if _write_if_changed(h_file, '\n'.join(lines) + '\n'):
         print(f"✅ 已生成 {h_file}")
 
 # -----------------------------------------------------------------------------

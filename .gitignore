@@ -5,6 +5,7 @@
 /docs/run.bat
 /docs/node_modules/
 /docs/.vitepress/cache/
+/docs/.vitepress/dist/
 /.idea/
 /demo/dev
 /generated/
@@ -14,3 +15,4 @@
 /.config
 /.config.old
 /tools/.vscode/
+/tools/__pycache__/

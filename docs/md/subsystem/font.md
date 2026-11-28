@@ -106,7 +106,7 @@ current_x = (mgl_coord_t)(current_x + glyph->adv);
 
 ### 字体符号命名规则
 
-`mgl_font_##size##px` — 例如 16px 字号的字体变量名为 `mgl_font_16px`。这些变量由字体生成工具在 `generated/font/mgl_font_gen.h` 中自动声明。启用 `MGL_TOOL_ACCEL_FONT_GEN` 后 `mgl_font.h` 自动引入该生成头。
+`mgl_font_##size##px` — 例如16px字号的字体变量名为`mgl_font_16px`。这些变量由字体生成工具在`generated/font/mgl_font_gen.h`中自动声明。启用`MGL_TOOL_FONT_GEN`后`mgl_font.h`自动引入该生成头。
 
 ## 字号管理
 

@@ -11,11 +11,11 @@
 #include <sys/ioctl.h>
 #include <linux/fb.h>
 #include <time.h>
-#if MGL_TOUCH_EVDEV
+#if MGL_PLATFORM_FB_TOUCH_EVDEV
 #include <linux/input.h>
 #endif
 
-#if MGL_TOUCH_EVDEV
+#if MGL_PLATFORM_FB_TOUCH_EVDEV
 static struct {
     int fd;
     int current_slot;
@@ -77,8 +77,8 @@ bool mgl_hal_fb_init(const char *fb_device){
     };
     mgl_hal_set_fb(&fb);
 
-#if MGL_TOUCH_EVDEV
-    g_touch.fd=open(MGL_TOUCH_EVDEV_DEVICE,O_RDONLY | O_NONBLOCK);
+#if MGL_PLATFORM_FB_TOUCH_EVDEV
+    g_touch.fd=open(MGL_PLATFORM_FB_TOUCH_DEVICE,O_RDONLY | O_NONBLOCK);
     for(int i=0;i<MGL_TOUCH_MAX_FINGERS;i++) {
         g_touch.tracking_id[i]=-1;
     }
@@ -116,7 +116,7 @@ void mgl_hal_flush_display(mgl_rect_t *flush_rects, uint8_t flush_count){
 
 bool mgl_hal_get_touch(mgl_touch_data_t *touch){
     touch->count=0;
-#if MGL_TOUCH_EVDEV
+#if MGL_PLATFORM_FB_TOUCH_EVDEV
     struct input_event ev;
     while(read(g_touch.fd,&ev,sizeof(ev))==sizeof(ev)){
         if(ev.type==EV_ABS){

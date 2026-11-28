@@ -4,10 +4,11 @@
 #include "widget/label/mgl_label.h"
 #include "painter/mgl_solid_painter.h"
 
-MGL_COMPONENT(toast,
+#if MGL_OVERLAY_TOAST_ENABLED
+MGL_COMPONENT(overlay_toast,
     MGL_LINEAR_LAYOUT(
         .direction=MGL_LINEAR_HORIZONTAL,
-        .id=MGL_OVERLAY_TOAST,
+        .id=MGL_OVERLAY_ID_TOAST,
         .hidden=1,
         .cross_align=MGL_ALIGN_CENTER,
         .round_radius=10,
@@ -23,6 +24,9 @@ MGL_COMPONENT(toast,
         )
     )
 );
+#else
+#define overlay_toast NULL
+#endif
 
 MGL_PAGE_WIDGETS_START(mgl_make_default_overlay)
 MGL_ROOT(
@@ -33,7 +37,7 @@ MGL_ROOT(
         .cross_align=MGL_ALIGN_CENTER,
         .direction=MGL_LINEAR_VERTICAL,
         .children=MGL_CHILDREN(
-            toast
+            overlay_toast
         )
     )
 )

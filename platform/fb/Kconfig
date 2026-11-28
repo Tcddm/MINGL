@@ -1,16 +1,20 @@
 if MGL_PLATFORM_FB
-menu "Linux FrameBuffer平台选项"
-config MGL_PLATFORM_FB_FB_DEVICE
+menu "Linux Framebuffer平台选项"
+
+config MGL_PLATFORM_FB_DEVICE
     string "FrameBuffer设备节点"
     default "/dev/fb0"
 
-config MGL_TOUCH_EVDEV
-    bool "evdev触摸"
+config MGL_PLATFORM_FB_TOUCH_EVDEV
+    bool "启用evdev触摸"
     default y
+    help
+      通过Linux input子系统读取触摸事件。
 
-config MGL_TOUCH_EVDEV_DEVICE
-    string "触摸屏设备节点"
+config MGL_PLATFORM_FB_TOUCH_DEVICE
+    string "触摸设备节点"
     default "/dev/input/event1"
-    depends on MGL_TOUCH_EVDEV
+    depends on MGL_PLATFORM_FB_TOUCH_EVDEV
+
 endmenu
 endif

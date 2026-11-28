@@ -10,14 +10,6 @@ else()
 endif()
 
 
-set(CONFIG_BOOL_VARS
-        MGL_TOOL_ACCEL_FONT_GEN
-        MGL_FRAMEBUFFER_INTERNAL
-        MGL_FRAMEBUFFER_EXTERNAL
-        MGL_OVERLAY
-        MGL_HW_ACCEL_NEON
-)
-
 if(WIN32)
     set(Python_EXECUTABLE "${CMAKE_SOURCE_DIR}/tools/.venv/Scripts/python.exe" CACHE FILEPATH "Python interpreter")
 else()
@@ -57,7 +49,52 @@ if(NOT EXISTS "${CMAKE_SOURCE_DIR}/.config")
     execute_process(
             COMMAND ${Python_EXECUTABLE} ${KCONFIG_PY} alldefconfig
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            RESULT_VARIABLE _KCONFIG_RES
     )
+    if(NOT _KCONFIG_RES EQUAL 0)
+        message(FATAL_ERROR "Failed to generate default .config")
+    endif()
+endif()
+
+set(MGL_CONFIG_CMAKE "${CMAKE_SOURCE_DIR}/generated/config/mgl_config_gen.cmake")
+execute_process(
+        COMMAND ${Python_EXECUTABLE} ${KCONFIG_PY} gencmake
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        RESULT_VARIABLE _KCONFIG_CMAKE_RES
+)
+if(NOT _KCONFIG_CMAKE_RES EQUAL 0)
+    message(FATAL_ERROR "Failed to generate ${MGL_CONFIG_CMAKE}")
+endif()
+include(${MGL_CONFIG_CMAKE})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/.config"
+        "${CMAKE_SOURCE_DIR}/Kconfig")
+file(GLOB _MGL_PLATFORM_KCONFIGS CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/platform/*/Kconfig")
+if(_MGL_PLATFORM_KCONFIGS)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            ${_MGL_PLATFORM_KCONFIGS})
+endif()
+
+if(MGL_PLATFORM_FB)
+    set(MGL_PLATFORM fb)
+elseif(MGL_PLATFORM_SDL)
+    set(MGL_PLATFORM sdl)
+else()
+    message(FATAL_ERROR "未选择目标平台，请先运行menuconfig或加载defconfig")
+endif()
+
+if(MGL_DEMO)
+    if(MGL_DEMO_DEV)
+        set(MGL_DEMO_NAME dev)
+    elseif(MGL_DEMO_HELLO)
+        set(MGL_DEMO_NAME hello)
+    elseif(MGL_DEMO_MUSIC)
+        set(MGL_DEMO_NAME music)
+    else()
+        message(FATAL_ERROR "MGL_DEMO已开启但没有选择示例")
+    endif()
+    set(MGL_FONT_GEN_SCAN_PATH "demo/${MGL_DEMO_NAME}")
 endif()
 
 set(MGL_CONFIG_HEADER "${CMAKE_SOURCE_DIR}/generated/config/mgl_config_gen.h")
@@ -67,6 +104,8 @@ add_custom_command(
         COMMAND ${Python_EXECUTABLE} ${KCONFIG_PY} genheader
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         DEPENDS ${CMAKE_SOURCE_DIR}/.config
+                ${CMAKE_SOURCE_DIR}/Kconfig
+                ${_MGL_PLATFORM_KCONFIGS}
         COMMENT "Generating mgl_config_gen.h from .config"
 )
 
@@ -103,37 +142,43 @@ set(MGL_CORE_SOURCES
         src/theme/mgl_theme.c
         src/widget/switch/mgl_switch.c
         src/timer/mgl_timer.c
-        src/overlay/toast/mgl_toast.c
         src/core/mgl_array.c
 )
-
-file(STRINGS "${CMAKE_SOURCE_DIR}/.config" CONFIG_LINES)
-foreach(line ${CONFIG_LINES})
-    if(line MATCHES "^CONFIG_MGL_PLATFORM_([^=]+)=y$")
-        string(TOLOWER "${CMAKE_MATCH_1}" MGL_PLATFORM)
-    endif()
-    if(line MATCHES "^CONFIG_MGL_DEMO_([^=]+)=y$")
-        string(TOLOWER "${CMAKE_MATCH_1}" MGL_DEMO)
-    endif()
-    foreach(var ${CONFIG_BOOL_VARS})
-        if(line MATCHES "^CONFIG_${var}=y$")
-            set(${var} ON)
-        endif()
-    endforeach()
-endforeach()
 
 if(MGL_FRAMEBUFFER_INTERNAL OR MGL_FRAMEBUFFER_EXTERNAL)
     list(APPEND MGL_CORE_SOURCES src/hal/mgl_hal_fb.c)
 endif()
 
-if(MGL_OVERLAY)
-    list(APPEND MGL_CORE_SOURCES
-            src/overlay/mgl_overlay.c
-            src/overlay/mgl_overlay_default.c)
-endif()
+include(${CMAKE_SOURCE_DIR}/src/overlay/overlay.cmake)
 
-if(MGL_TOOL_ACCEL_FONT_GEN)
-    file(GLOB MGL_FONT_GENERATED CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/generated/font/mgl_*_font_*.c)
+set(_SCAN_ARG "")
+if(MGL_TOOL_FONT_GEN)
+    if(MGL_FONT_GEN_SCAN_PATH)
+        set(_SCAN_ARG "--scan-path" "${MGL_FONT_GEN_SCAN_PATH}")
+        file(GLOB_RECURSE _MGL_FONT_SCAN_FILES CONFIGURE_DEPENDS
+                "${CMAKE_SOURCE_DIR}/${MGL_FONT_GEN_SCAN_PATH}/*.c"
+                "${CMAKE_SOURCE_DIR}/${MGL_FONT_GEN_SCAN_PATH}/*.h"
+                "${CMAKE_SOURCE_DIR}/${MGL_FONT_GEN_SCAN_PATH}/*.cpp")
+        if(_MGL_FONT_SCAN_FILES)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                    ${_MGL_FONT_SCAN_FILES})
+        endif()
+    else()
+        set(_SCAN_ARG "")
+    endif()
+
+    #配置阶段先生成字体，保证file(GLOB)能收集到字体源文件
+    execute_process(
+            COMMAND ${Python_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/font_gen.py ${_SCAN_ARG}
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tools
+            RESULT_VARIABLE _FONT_GEN_RES
+    )
+    if(NOT _FONT_GEN_RES EQUAL 0)
+        message(FATAL_ERROR "Failed to generate fonts")
+    endif()
+
+    file(GLOB MGL_FONT_GENERATED CONFIGURE_DEPENDS
+            ${CMAKE_SOURCE_DIR}/generated/font/mgl_*_font_*.c)
     list(APPEND MGL_CORE_SOURCES ${MGL_FONT_GENERATED})
 endif()
 
@@ -169,10 +214,10 @@ int main(void){
                     PROPERTIES COMPILE_OPTIONS "${MGL_NEON_FLAGS}"
             )
         endif()
-        message(STATUS "ARM NEON 加速已启用 (flags='${MGL_NEON_FLAGS}')")
+        message(STATUS "ARM NEON加速已启用 (flags='${MGL_NEON_FLAGS}')")
     else()
-        message(WARNING "MGL_HW_ACCEL_NEON 已启用，但当前工具链无法编译 ARM NEON，"
-                        "已回退到标量实现。请使用 aarch64 工具链，或带 -mfpu=neon 的 armv7 工具链")
+        message(WARNING "MGL_HW_ACCEL_NEON已启用，但当前工具链无法编译ARM NEON，"
+                        "已回退到标量实现。请使用aarch64工具链，或带-mfpu=neon的armv7工具链")
     endif()
 endif()
 
@@ -183,7 +228,7 @@ target_include_directories(mgl_core PUBLIC
         ${CMAKE_SOURCE_DIR}/generated/config
 )
 
-if(MGL_TOOL_ACCEL_FONT_GEN)
+if(MGL_TOOL_FONT_GEN)
     target_include_directories(mgl_core PUBLIC ${CMAKE_SOURCE_DIR}/generated/font)
 endif()
 
@@ -203,11 +248,10 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/platform/${MGL_PLATFORM}/main_${MGL_PLATFORM}.c")
     )
 
     if(MGL_DEMO)
-        set(MGL_FONT_GEN_SCAN_PATH "demo/${MGL_DEMO}")
-        set(_demo_dir "${CMAKE_SOURCE_DIR}/demo/${MGL_DEMO}")
+        set(_demo_dir "${CMAKE_SOURCE_DIR}/demo/${MGL_DEMO_NAME}")
         if(EXISTS "${_demo_dir}/CMakeLists.txt")
             add_subdirectory("${_demo_dir}")
-            set(_demo_target "mgl_demo_${MGL_DEMO}")
+            set(_demo_target "mgl_demo_${MGL_DEMO_NAME}")
             if(NOT TARGET ${_demo_target})
                 message(FATAL_ERROR "Target ${_demo_target} not defined in ${_demo_dir}/CMakeLists.txt")
             endif()
@@ -233,13 +277,19 @@ add_custom_target(alldefconfig
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 
-set(MGL_FONT_STAMP "${CMAKE_SOURCE_DIR}/generated/font/.stamp")
+file(GLOB MGL_DEFCONFIG_FILES CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/configs/*_defconfig")
+foreach(_defconfig ${MGL_DEFCONFIG_FILES})
+    get_filename_component(_defconfig_name "${_defconfig}" NAME_WE)
+    string(REGEX REPLACE "_defconfig$" "" _defconfig_name "${_defconfig_name}")
+    add_custom_target(defconfig_${_defconfig_name}
+            COMMAND ${Python_EXECUTABLE} ${KCONFIG_PY} defconfig "${_defconfig}"
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            COMMENT "Loading ${_defconfig_name} defconfig"
+    )
+endforeach()
 
-if(MGL_FONT_GEN_SCAN_PATH)
-    set(_SCAN_ARG "--scan-path" "${MGL_FONT_GEN_SCAN_PATH}")
-else()
-    set(_SCAN_ARG "")
-endif()
+set(MGL_FONT_STAMP "${CMAKE_SOURCE_DIR}/generated/font/.stamp")
 
 add_custom_target(fonts
         COMMAND ${Python_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/font_gen.py ${_SCAN_ARG}

@@ -1,0 +1,27 @@
+menu "浮层（Overlay）"
+
+config MGL_OVERLAY
+    bool "启用全局浮层"
+    default y
+    help
+      在当前页面之上渲染一个独立浮层页面，浮层不进入页面栈。
+      Toast、弹窗、加载遮罩等浮层控件都依赖此功能。
+      关闭后不编译浮层实现，相关API退化为返回false。
+
+config MGL_OVERLAY_STRICT
+    bool "禁用浮层API时编译报错"
+    default n
+    help
+      开启后，如果某个浮层能力被关闭，调用对应API会在编译期报错。
+      适合要求浮层必须存在的项目，关闭时则退化为返回false。
+
+config MGL_OVERLAY_TOAST
+    bool "Toast浮层"
+    default y
+    depends on MGL_OVERLAY
+    depends on MGL_TIMER_MAX_ACTIVE > 0
+    help
+      Toast显示在浮层页面中，并用定时器自动隐藏。
+      依赖全局浮层和定时器，定时器关闭时该选项不可用。
+
+endmenu
